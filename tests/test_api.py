@@ -140,10 +140,3 @@ def test_cors_allows_configured_frontend_origin(tmp_path, monkeypatch):
     response = client.options("/api/health", headers={"Origin":"http://localhost:5173", "Access-Control-Request-Method":"GET"})
     assert response.status_code == 200
     assert response.headers["access-control-allow-origin"] == "http://localhost:5173"
-
-
-def test_bearer_auth_when_configured(tmp_path, monkeypatch):
-    _database, client = setup_api(tmp_path, monkeypatch)
-    monkeypatch.setattr(api, "API_KEY", "test-secret")
-    assert client.get("/api/scanner/status").status_code == 401
-    assert client.get("/api/scanner/status", headers={"Authorization":"Bearer test-secret"}).status_code == 200

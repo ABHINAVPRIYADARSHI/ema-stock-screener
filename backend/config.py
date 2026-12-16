@@ -14,4 +14,3 @@ UNIVERSE_FALLBACK_PATH = Path(os.getenv("SCANNER_UNIVERSE_FALLBACK_CSV", UNIVERS
 NIFTY200_SOURCE_URL = os.getenv("SCANNER_NIFTY200_SOURCE_URL", "https://nsearchives.nseindia.com/content/indices/ind_nifty200list.csv")
 NIFTY200_FALLBACK_PATH = Path(os.getenv("SCANNER_NIFTY200_FALLBACK_CSV", DATA_DIR / "nifty200.csv"))
 CORS_ORIGINS = [x.strip() for x in os.getenv("CORS_ORIGINS", "http://localhost:5173").split(",") if x.strip()]
-API_KEY = os.getenv("SCANNER_API_KEY", "")

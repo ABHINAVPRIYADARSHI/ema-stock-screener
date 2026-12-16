@@ -5,10 +5,10 @@ import re
 from typing import Literal
 
 import pandas as pd
-from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Query
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 
-from backend.config import API_KEY, CORS_ORIGINS
+from backend.config import CORS_ORIGINS
 from backend.services.historical_data import PRICE_ADJUSTMENT, HistoricalData, last_completed_weekday
 from backend.services.indicators import calculate_indicators
 from backend.services.scanner import RANKING_MODES, run_scan
@@ -24,17 +24,11 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=CORS_ORIGINS,
     allow_methods=["GET", "POST", "OPTIONS"],
-    allow_headers=["Authorization", "Content-Type"],
+    allow_headers=["Content-Type"],
 )
 
 CLASSIFICATIONS = ("VERY_CLOSE", "APPROACHING", "DEVELOPING", "CROSSED_TODAY", "RECENT_CROSSOVER")
 SYMBOL_PATTERN = re.compile(r"^[A-Z0-9&-]{1,30}$")
-
-
-def authorize(authorization: str | None = Header(default=None)):
-    """Require a bearer key when SCANNER_API_KEY is configured."""
-    if API_KEY and authorization != f"Bearer {API_KEY}":
-        raise HTTPException(401, detail={"code": "unauthorized", "message": "Valid bearer token required"})
 
 
 def db() -> Database:
@@ -134,7 +128,7 @@ def health_check():
     return {"status": "ok", "service": "ema-crossover-scanner"}
 
 
-@app.get("/api/stocks", dependencies=[Depends(authorize)], summary="List stocks", tags=["stocks"])
+@app.get("/api/stocks", summary="List stocks", tags=["stocks"])
 def list_stocks(
     index: Literal["NIFTY200", "NIFTY500"] = "NIFTY500",
     page: int = Query(1, ge=1), page_size: int = Query(50, ge=1, le=200),
@@ -150,7 +144,7 @@ def list_stocks(
     return result
 
 
-@app.get("/api/scanner/results", dependencies=[Depends(authorize)], summary="Get scanner results", tags=["scanner"])
+@app.get("/api/scanner/results", summary="Get scanner results", tags=["scanner"])
 def scan_results(
     classification: Literal["VERY_CLOSE", "APPROACHING", "DEVELOPING", "CROSSED_TODAY", "RECENT_CROSSOVER"] | None = None,
     rsi_min: float | None = Query(None, ge=0, le=100), rsi_max: float | None = Query(None, ge=0, le=100),
@@ -239,7 +233,7 @@ def scan_results(
     return result
 
 
-@app.get("/api/scanner/status", dependencies=[Depends(authorize)], summary="Scanner status", tags=["scanner"])
+@app.get("/api/scanner/status", summary="Scanner status", tags=["scanner"])
 def scan_status():
     """Return current state and the most recent successful scan timestamp."""
     status = db().status()
@@ -258,7 +252,7 @@ def _run_reserved(run_id: int, index: str, rank_by: str):
         database.finish_run(run_id, [], str(exc))
 
 
-@app.post("/api/scanner/run", status_code=202, dependencies=[Depends(authorize)], summary="Trigger a scanner run", tags=["scanner"])
+@app.post("/api/scanner/run", status_code=202, summary="Trigger a scanner run", tags=["scanner"])
 def trigger_scan(
     background: BackgroundTasks,
     index: Literal["NIFTY200", "NIFTY500"] = "NIFTY200",
@@ -274,7 +268,7 @@ def trigger_scan(
     return {"run_id": run_id, "status": "running", "index": index, "rank_by": rank_by}
 
 
-@app.get("/api/stocks/{symbol}", dependencies=[Depends(authorize)], summary="Get stock metadata", tags=["stocks"])
+@app.get("/api/stocks/{symbol}", summary="Get stock metadata", tags=["stocks"])
 def stock_detail(symbol: str):
     """Return stock metadata and latest cached indicator summary when available."""
     stock = _known_stock(symbol)
@@ -316,7 +310,7 @@ def _slice_dates(frame: pd.DataFrame, start: date | None, end: date | None):
     return frame
 
 
-@app.get("/api/stocks/{symbol}/history", dependencies=[Depends(authorize)], summary="Get daily OHLCV series", tags=["stocks"])
+@app.get("/api/stocks/{symbol}/history", summary="Get daily OHLCV series", tags=["stocks"])
 def stock_history(symbol: str, start: date | None = None, end: date | None = None):
     """Return chart-friendly daily candles with ``time/open/high/low/close/volume`` fields."""
     _validate_dates(start, end)
@@ -327,7 +321,7 @@ def stock_history(symbol: str, start: date | None = None, end: date | None = Non
             "count": len(series), "series": series, "items": series}
 
 
-@app.get("/api/stocks/{symbol}/indicators", dependencies=[Depends(authorize)], summary="Get indicator series", tags=["stocks"])
+@app.get("/api/stocks/{symbol}/indicators", summary="Get indicator series", tags=["stocks"])
 def stock_indicators(symbol: str, start: date | None = None, end: date | None = None):
     """Return chart-friendly EMA, MACD, RSI and gap series from the shared indicator engine."""
     _validate_dates(start, end)

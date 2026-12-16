@@ -16,7 +16,7 @@ The historical service uses `yfinance` daily bars with `auto_adjust=True`, which
 
 To prepare NIFTY 200 membership, run `python -m backend.scripts.refresh_universe refresh --index NIFTY200`. Smoke-test two symbols with `python -m backend.scripts.historical_data update --symbols RELIANCE,TCS --batch-size 2`; then inspect with `python -m backend.scripts.historical_data inspect --all-datasets`. To update a small slice of the index use `python -m backend.scripts.historical_data update --index NIFTY200 --limit 2`. The full update command omits `--limit`; it is not run automatically. `SCANNER_HISTORY_BATCH_SIZE`, `SCANNER_HISTORY_BATCH_PAUSE_SECONDS`, `SCANNER_HISTORY_YEARS`, `YFINANCE_RETRIES` and `YFINANCE_RETRY_DELAY_SECONDS` control volume and retry behavior.
 
-`SCANNER_API_KEY` enables bearer-token authentication on API routes when set. `CORS_ORIGINS` should contain only the deployed frontend origin in production. Never put the API key in a `VITE_` variable: Vite embeds those values in the public browser bundle. For a production deployment, place the backend key in a backend-only secret and use an authenticated proxy/session design for browser access.
+`CORS_ORIGINS` should contain only the deployed frontend origin in production.
 
 ## FastAPI endpoints
 
