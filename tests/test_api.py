@@ -17,6 +17,8 @@ class FakeHistory:
         if symbol != "AAA":
             raise RuntimeError("sample history unavailable")
         return self.frame.copy()
+    def update_universe(self, stocks, **_kwargs):
+        return [{"symbol": row["symbol"], "status": "ready"} for row in stocks]
 
 
 def setup_api(tmp_path, monkeypatch):
@@ -140,3 +142,29 @@ def test_cors_allows_configured_frontend_origin(tmp_path, monkeypatch):
     response = client.options("/api/health", headers={"Origin":"http://localhost:5173", "Access-Control-Request-Method":"GET"})
     assert response.status_code == 200
     assert response.headers["access-control-allow-origin"] == "http://localhost:5173"
+
+
+def test_history_update_triggers_background_job_and_rejects_conflicts(tmp_path, monkeypatch):
+    database, client = setup_api(tmp_path, monkeypatch)
+    with api._history_lock:
+        api._history_state.update({
+            "status": "idle", "index": None, "started_at": None, "finished_at": None,
+            "requested": 0, "status_counts": {}, "error": None,
+        })
+    assert client.get("/api/history/status").json()["status"] == "idle"
+    accepted = client.post("/api/history/update?index=NIFTY200")
+    assert accepted.status_code == 202
+    assert accepted.json()["requested"] == 1
+    status = client.get("/api/history/status").json()
+    assert status["status"] == "success"
+    assert status["status_counts"] == {"ready": 1}
+
+    with api._history_lock:
+        api._history_state["status"] = "running"
+    assert client.post("/api/history/update?index=NIFTY200").status_code == 409
+
+    with api._history_lock:
+        api._history_state["status"] = "idle"
+    empty_db = Database(tmp_path / "empty.sqlite3")
+    monkeypatch.setattr(api, "db", lambda: empty_db)
+    assert client.post("/api/history/update?index=NIFTY500").status_code == 409

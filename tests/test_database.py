@@ -26,3 +26,20 @@ def test_migrates_legacy_stock_table(tmp_path):
     stock = Database(path).stocks()[0]
     assert stock["yahoo_symbol"] == "OLD.NS"
     assert stock["active"] == 1
+
+
+def test_symbol_streaks_counts_consecutive_scan_dates(tmp_path):
+    db = Database(tmp_path / "streaks.db")
+    for scan_date, symbols in [
+        ("2026-12-16", ["AAA", "BBB"]),
+        ("2026-12-17", ["AAA", "CCC"]),
+        ("2026-12-18", ["AAA", "BBB"]),
+        ("2026-12-18", ["AAA", "BBB", "DDD"]),  # second scan same day uses latest run
+    ]:
+        rid = db.begin_run()
+        db.finish_run(rid, [{"symbol": s, "scan_date": scan_date, "classification": "VERY_CLOSE"} for s in symbols])
+    streaks = db.symbol_streaks()
+    assert streaks["AAA"] == 3
+    assert streaks["BBB"] == 1  # missed 2026-12-17
+    assert streaks["DDD"] == 1
+    assert "CCC" not in streaks

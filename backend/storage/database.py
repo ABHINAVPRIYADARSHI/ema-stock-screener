@@ -228,3 +228,38 @@ class Database:
             return {"status": latest["status"] if latest else "idle", "started_at": latest["started_at"] if latest else None,
                     "last_successful_scan": success["finished_at"] if success else None, "error": latest["error"] if latest else None,
                     "last_successful_scanned_count": success["scanned_count"] if success else 0}
+
+
+    def symbol_streaks(self) -> dict[str, int]:
+        """Count consecutive daily scan dates (from latest) each symbol appeared in."""
+        with self.connect() as db:
+            daily_runs = list(db.execute("""
+                SELECT sr.scan_date, MAX(sr.run_id) AS run_id
+                FROM scanner_results sr
+                JOIN scan_runs r ON r.id = sr.run_id
+                WHERE r.status = 'success'
+                GROUP BY sr.scan_date
+                ORDER BY sr.scan_date DESC
+            """))
+            if not daily_runs:
+                return {}
+            run_ids = [row["run_id"] for row in daily_runs]
+            placeholders = ",".join("?" for _ in run_ids)
+            rows = db.execute(
+                f"SELECT run_id, symbol FROM scanner_results WHERE run_id IN ({placeholders})",
+                run_ids,
+            )
+            by_run: dict[int, set[str]] = {rid: set() for rid in run_ids}
+            for row in rows:
+                by_run[row["run_id"]].add(row["symbol"])
+            latest_symbols = by_run[run_ids[0]]
+            streaks: dict[str, int] = {}
+            for symbol in latest_symbols:
+                count = 0
+                for rid in run_ids:
+                    if symbol in by_run[rid]:
+                        count += 1
+                    else:
+                        break
+                streaks[symbol] = count
+            return streaks

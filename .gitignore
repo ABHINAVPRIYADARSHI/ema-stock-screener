@@ -24,3 +24,5 @@ data/scans/
 *.log
 .DS_Store
 Thumbs.db
+
+Oracle VM code set up steps.txt

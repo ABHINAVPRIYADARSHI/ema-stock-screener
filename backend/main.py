@@ -1,14 +1,16 @@
 """FastAPI surface for the scanner, universe and chart history services."""
-from datetime import date
+from datetime import date, datetime, timezone
 import math
 import re
+import threading
 from typing import Literal
 
 import pandas as pd
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 
-from backend.config import CORS_ORIGINS
+from backend.config import (CORS_ORIGINS, HISTORY_BATCH_PAUSE,
+                            HISTORY_BATCH_SIZE, HISTORY_DEFAULT_YEARS)
 from backend.services.historical_data import PRICE_ADJUSTMENT, HistoricalData, last_completed_weekday
 from backend.services.indicators import calculate_indicators
 from backend.services.scanner import RANKING_MODES, run_scan
@@ -163,8 +165,12 @@ def scan_results(
         _error(422, "invalid_range", "macd_min must be less than or equal to macd_max")
     if ema_gap_min is not None and ema_gap_max is not None and ema_gap_min > ema_gap_max:
         _error(422, "invalid_range", "ema_gap_min must be less than or equal to ema_gap_max")
-    run, items = db().results()
+    database = db()
+    run, items = database.results()
     items = items or []
+    streaks = database.symbol_streaks()
+    for row in items:
+        row["streak_days"] = streaks.get(row.get("symbol", ""), 1)
     summary = {
         "matches": len(items),
         "approaching": sum(1 for row in items if (row.get("classification") or row.get("category", "")).upper() in ("APPROACHING", "DEVELOPING")),
@@ -266,6 +272,92 @@ def trigger_scan(
         raise HTTPException(409, detail={"code": "scan_already_running", "message": str(exc)}) from exc
     background.add_task(_run_reserved, run_id, index, rank_by)
     return {"run_id": run_id, "status": "running", "index": index, "rank_by": rank_by}
+
+
+_history_lock = threading.Lock()
+_history_state: dict = {
+    "status": "idle",
+    "index": None,
+    "started_at": None,
+    "finished_at": None,
+    "requested": 0,
+    "status_counts": {},
+    "error": None,
+}
+
+
+def _run_history_update(index: str, force: bool):
+    try:
+        database = db()
+        members = database.stocks_in_index(index, active_only=True)
+        results = historical().update_universe(
+            members,
+            batch_size=HISTORY_BATCH_SIZE,
+            pause_seconds=HISTORY_BATCH_PAUSE,
+            years=HISTORY_DEFAULT_YEARS,
+            force=force,
+        )
+        counts: dict[str, int] = {}
+        for item in results:
+            key = item["status"]
+            counts[key] = counts.get(key, 0) + 1
+        with _history_lock:
+            _history_state.update({
+                "status": "success",
+                "finished_at": datetime.now(timezone.utc).isoformat(),
+                "requested": len(members),
+                "status_counts": counts,
+                "error": None,
+            })
+    except Exception as exc:
+        with _history_lock:
+            _history_state.update({
+                "status": "failed",
+                "finished_at": datetime.now(timezone.utc).isoformat(),
+                "error": str(exc),
+            })
+
+
+@app.get("/api/history/status", summary="Historical data update status", tags=["history"])
+def history_update_status():
+    """Return current or most recent historical data update status."""
+    with _history_lock:
+        return dict(_history_state)
+
+
+@app.post("/api/history/update", status_code=202, summary="Trigger historical data update", tags=["history"])
+def trigger_history_update(
+    background: BackgroundTasks,
+    index: Literal["NIFTY200", "NIFTY500"] = "NIFTY200",
+    force: bool = False,
+):
+    """Queue a background historical OHLCV update for the selected index."""
+    members = db().stocks_in_index(index, active_only=True)
+    if not members:
+        raise HTTPException(
+            409,
+            detail={
+                "code": "universe_empty",
+                "message": f"No {index} members in SQLite; refresh the stock universe before updating history",
+            },
+        )
+    with _history_lock:
+        if _history_state["status"] == "running":
+            raise HTTPException(
+                409,
+                detail={"code": "history_update_already_running", "message": "Historical data update is already running"},
+            )
+        _history_state.update({
+            "status": "running",
+            "index": index,
+            "started_at": datetime.now(timezone.utc).isoformat(),
+            "finished_at": None,
+            "requested": len(members),
+            "status_counts": {},
+            "error": None,
+        })
+    background.add_task(_run_history_update, index, force)
+    return {"status": "running", "index": index, "requested": len(members)}
 
 
 @app.get("/api/stocks/{symbol}", summary="Get stock metadata", tags=["stocks"])

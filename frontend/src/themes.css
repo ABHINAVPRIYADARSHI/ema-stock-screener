@@ -21,7 +21,10 @@
 :root[data-theme='light'] .eyebrow{color:#63717f}
 :root[data-theme='light'] .market-status{border-color:#d7e2dc;color:#526459;background:#f7fbf8}
 :root[data-theme='light'] .sidebar-toggle,:root[data-theme='light'] .back-button{background:#fff;border-color:#d5dde5;color:#536170}
-:root[data-theme='light'] .sidebar-toggle:hover{background:#edf7f2;border-color:#9acbb5;color:#08744f}
+:root[data-theme='light'] .sidebar-toggle:hover,:root[data-theme='light'] .secondary-button:hover{background:#edf7f2;border-color:#9acbb5;color:#08744f}
+:root[data-theme='light'] .secondary-button{background:#fff;border-color:#d5dde5;color:#293440}
+:root[data-theme='light'] tbody tr.streak-3d{background:rgba(217,140,30,.07);box-shadow:inset 3px 0 0 #c78316}
+:root[data-theme='light'] tbody tr.streak-3d:hover{background:rgba(217,140,30,.13)}
 :root[data-theme='light'] .stat-card{background:linear-gradient(130deg,#fff,#f8fafb);border-color:#dce2e8}
 :root[data-theme='light'] .stat-card.accent{background:linear-gradient(130deg,#f0f8f3,#fff);border-color:#b9d8c7}
 :root[data-theme='light'] .stat-top{color:#65717e}
