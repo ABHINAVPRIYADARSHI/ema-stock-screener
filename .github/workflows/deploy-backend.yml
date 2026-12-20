@@ -26,5 +26,15 @@ jobs:
             git pull origin master
             .venv/bin/pip install -r requirements.txt
             sudo systemctl restart stock-screener
-            sleep 2
-            curl -sf http://127.0.0.1:8000/api/health
+            for i in $(seq 1 15); do
+              if curl -sf http://127.0.0.1:8000/api/health; then
+                echo ""
+                echo "Health check passed."
+                exit 0
+              fi
+              sleep 2
+            done
+            echo "Health check failed after 30s."
+            sudo systemctl status stock-screener --no-pager || true
+            sudo journalctl -u stock-screener -n 50 --no-pager || true
+            exit 1
