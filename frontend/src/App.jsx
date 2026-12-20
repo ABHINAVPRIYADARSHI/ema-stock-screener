@@ -7,6 +7,20 @@ import { get, post } from './api';
 const API_INDEX = 'NIFTY200';
 const PAGE_SIZE = 25;
 const RANGE_LENGTHS = { '1D': 2, '1W': 6, '1M': 22, '3M': 66, '6M': 132, '1Y': 252 };
+const RANGE_DAYS = { '1D': 1, '1W': 7, '1M': 30, '3M': 90, '6M': 180, '1Y': 365 };
+const RANGE_INTERVAL = { '1D': '1d', '1W': '1w', '1M': '1mo', '3M': '1w', '6M': '1w', '1Y': '1w', 'ALL': '1mo' };
+const INTERVAL_LABELS = { '1d': 'Daily', '1w': 'Weekly', '1mo': 'Monthly' };
+function rangeStartIndex(bars, range, interval = '1d') {
+  if (!bars.length || range === 'ALL') return 0;
+  if (range === '1D' && interval === '1d') return Math.max(0, bars.length - 2);
+  const days = RANGE_DAYS[range];
+  if (!days) return 0;
+  const cutoffMs = Date.parse(bars[bars.length - 1].time) - days * 86400000;
+  let idx = bars.findIndex(bar => Date.parse(bar.time) >= cutoffMs);
+  if (idx === -1) idx = bars.length - 1;
+  if (idx === bars.length - 1 && bars.length > 1) idx = bars.length - 2;
+  return idx;
+}
 const signals = { APPROACHING: 'Approaching', VERY_CLOSE: 'Very close', DEVELOPING: 'Developing', CROSSED_TODAY: 'Crossed today', RECENT_CROSSOVER: 'Recent crossover' };
 const price = v => v == null || !Number.isFinite(Number(v)) ? '—' : `₹${Number(v).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const number = (v, digits = 2) => v == null || !Number.isFinite(Number(v)) ? '—' : Number(v).toLocaleString('en-IN', { maximumFractionDigits: digits, minimumFractionDigits: digits });
@@ -129,11 +143,12 @@ function Scanner({ onOpenStock, theme, onToggleTheme, sidebarCollapsed, onToggle
 }
 
 function StockDetail({ symbol, theme, onBack }) {
-  const [data, setData] = useState(null); const [loading, setLoading] = useState(true); const [error, setError] = useState(''); const [range, setRange] = useState('ALL'); const [signal, setSignal] = useState(null);
+  const [data, setData] = useState(null); const [loading, setLoading] = useState(true); const [error, setError] = useState(''); const [range, setRange] = useState('1D'); const [signal, setSignal] = useState(null);
+  const interval = RANGE_INTERVAL[range] || '1d';
   useEffect(() => {
-    const controller = new AbortController(); setLoading(true); setError(''); setData(null);
+    const controller = new AbortController(); setLoading(true); setError('');
     const encoded = encodeURIComponent(symbol);
-    Promise.all([get(`/api/stocks/${encoded}`, { signal: controller.signal }), get(`/api/stocks/${encoded}/history`, { signal: controller.signal }), get(`/api/stocks/${encoded}/indicators`, { signal: controller.signal }), get(`/api/scanner/results?search=${encoded}&page=1&page_size=200`, { signal: controller.signal })])
+    Promise.all([get(`/api/stocks/${encoded}`, { signal: controller.signal }), get(`/api/stocks/${encoded}/history?interval=${interval}`, { signal: controller.signal }), get(`/api/stocks/${encoded}/indicators?interval=${interval}`, { signal: controller.signal }), get(`/api/scanner/results?search=${encoded}&page=1&page_size=200`, { signal: controller.signal })])
       .then(([stock, history, indicators, scan]) => {
         const match = scan.items?.find(row => row.symbol?.toUpperCase() === symbol);
         setSignal(match || null); setData({ stock, bars: history.series || [], indicators: indicators.series || [] });
@@ -141,13 +156,12 @@ function StockDetail({ symbol, theme, onBack }) {
       .catch(e => { if (e.name !== 'AbortError') setError(e.message); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [symbol]);
+  }, [symbol, interval]);
 
   const bars = data?.bars || []; const indicators = data?.indicators || [];
   const latestBar = bars[bars.length - 1]; const latestIndicator = indicators[indicators.length - 1];
   const close = latestBar?.close;
-  const rangeCount = range === 'ALL' ? bars.length : (RANGE_LENGTHS[range] || bars.length);
-  const startBar = bars.length > 1 ? bars[Math.max(0, bars.length - rangeCount)] : null;
+  const startBar = bars.length > 1 ? bars[rangeStartIndex(bars, range, interval)] : null;
   const priceChange = startBar && close != null && startBar.close != null ? Number(close) - Number(startBar.close) : null;
   const pctChange = priceChange != null && Number(startBar.close) !== 0 ? (priceChange / Number(startBar.close)) * 100 : null;
   const closeChangeText = priceChange != null && pctChange != null ? `${priceChange > 0 ? '+' : priceChange < 0 ? '-' : ''}${price(Math.abs(priceChange))} (${percent(pctChange)}) · ${range}` : null;
@@ -164,11 +178,11 @@ function StockDetail({ symbol, theme, onBack }) {
 
   return <div className="detail-shell"><header className="topbar"><button className="back-button" onClick={onBack}><ChevronLeft size={16} /> Back to scanner</button><span className="market-status">NSE · DAILY</span></header><main className="detail-content chart-detail">
     {loading ? <div className="detail-state">Loading {symbol} price history and indicators…</div> : error ? <div className="detail-state error-banner" role="alert">Could not load chart data for {symbol}: {error}. Check the API and historical dataset, then retry.</div> : <>
-      <div className="detail-heading"><div><div className="eyebrow"><span className="eyebrow-dot" /> STOCK DETAIL · DAILY</div><h1>{symbol}</h1><p className="subtitle">{description}{data.stock.sector ? ` · ${data.stock.sector}` : ''}</p></div><span className="chart-date">{latestBar?.time || 'No daily candles'}</span></div>
+      <div className="detail-heading"><div><div className="eyebrow"><span className="eyebrow-dot" /> STOCK DETAIL · {INTERVAL_LABELS[interval].toUpperCase()}</div><h1>{symbol}</h1><p className="subtitle">{description}{data.stock.sector ? ` · ${data.stock.sector}` : ''}</p></div><span className="chart-date">{latestBar?.time || 'No daily candles'}</span></div>
       {isEmpty ? <div className="empty-chart-state"><Activity size={22} /><b>No historical candles available</b><span>Download daily market data for {symbol} to display its chart and indicators.</span></div> : <>
         <section className="chart-summary" aria-label="Latest market and indicator values"><ChartMetric label="Latest close" value={price(close)} sub={closeChangeText} subTone={closeChangeTone} /><ChartMetric label="EMA relationship" value={emaRelation} /><ChartMetric label="EMA gap" value={percent(latestIndicator?.gap_pct)} /><ChartMetric label="MACD status" value={macdStatus} /><ChartMetric label="Histogram direction" value={histogramDirection} /><ChartMetric label="RSI (14)" value={number(latestIndicator?.rsi14, 1)} /><ChartMetric label="Latest signal" value={classification} /></section>
         <div className="range-toolbar"><span>Historical range</span>{[['1D', '1D'], ['1W', '1W'], ['1M', '1M'], ['3M', '3M'], ['6M', '6M'], ['1Y', '1Y'], ['ALL', 'ALL']].map(([label, value]) => <button key={value} className={range === value ? 'active' : ''} onClick={() => setRange(value)}>{label}</button>)}<span className="chart-zoom-hint">Ctrl + scroll to zoom · scroll to move page</span></div>
-        <CombinedChart range={range} bars={bars} indicators={indicators} theme={theme} />
+        <CombinedChart range={range} interval={interval} bars={bars} indicators={indicators} theme={theme} />
         <div className="chart-attribution">TradingView Lightweight Charts™<br />Copyright (с) 2025 TradingView, Inc. <a href="https://www.tradingview.com/" target="_blank" rel="noreferrer">TradingView</a></div>
         <p className="detail-note">Daily OHLCV prices and indicators are supplied by the scanner API. Prices use the backend’s split and dividend adjusted convention.</p>
       </>}
@@ -247,7 +261,7 @@ function ChartPanel({ kind, range, bars, indicators }) {
   </div></div><div className="chart-canvas" ref={containerRef} role="img" aria-label={`${title} historical chart for the selected stock`} /></section>;
 }
 
-function CombinedChart({ range, bars, indicators, theme }) {
+function CombinedChart({ range, interval = '1d', bars, indicators, theme }) {
   const containerRef = useRef(null); const chartRef = useRef(null); const [hover, setHover] = useState(null);
   useEffect(() => {
     const container = containerRef.current; if (!container || !bars.length) return undefined;
@@ -323,13 +337,13 @@ function CombinedChart({ range, bars, indicators, theme }) {
   useEffect(() => {
     const chart = chartRef.current; if (!chart || !bars.length) return;
     const last = bars.length - 1;
-    if (range === 'ALL') chart.timeScale().fitContent();
-    else { const count = RANGE_LENGTHS[range] || bars.length; chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, last - count + 1), to: last + 2 }); }
-  }, [range, bars]);
+    if (range === 'ALL' || range === '1D' || range === '1W' || range === '1M') chart.timeScale().fitContent();
+    else { const from = rangeStartIndex(bars, range, interval); chart.timeScale().setVisibleLogicalRange({ from, to: last + 2 }); }
+  }, [range, interval, bars]);
 
   const latest = indicators[indicators.length - 1] || {}; const value = hover;
   const display = value || latest;
-  return <section className="chart-panel combined-chart-panel"><div className="chart-panel-header combined-chart-header"><h2>Daily price and indicators</h2><div className="chart-legend"><span><i className="legend-ema9" />EMA 9 / bullish MACD</span><span><i className="legend-ema21" />EMA 21</span><span><i className="legend-signal" />MACD signal</span><span><i className="legend-rsi" />RSI 14</span></div></div><div className="combined-readout">
+  return <section className="chart-panel combined-chart-panel"><div className="chart-panel-header combined-chart-header"><h2>{INTERVAL_LABELS[interval] || 'Daily'} price and indicators</h2><div className="chart-legend"><span><i className="legend-ema9" />EMA 9 / bullish MACD</span><span><i className="legend-ema21" />EMA 21</span><span><i className="legend-signal" />MACD signal</span><span><i className="legend-rsi" />RSI 14</span></div></div><div className="combined-readout">
     <span>{display.time || bars[bars.length - 1]?.time || '—'}</span>{value && <><span>O {number(value.open)}</span><span>H {number(value.high)}</span><span>L {number(value.low)}</span><span>C {number(value.close)}</span></>}
     <span>EMA 9 <b className="bullish-text">{number(display.ema9)}</b></span><span>EMA 21 <b className="ema21-text">{number(display.ema21)}</b></span><span>MACD <b className={display.macd != null && display.signal != null && display.macd < display.signal ? 'bearish-text' : 'bullish-text'}>{number(display.macd)}</b></span><span>Signal <b className="signal-text">{number(display.macd_signal)}</b></span><span>Hist <b>{number(display.macd_histogram)}</b></span><span>RSI <b className="rsi-text">{number(display.rsi14, 1)}</b></span>
   </div><div className="chart-canvas combined-chart-canvas" ref={containerRef} role="img" aria-label="Daily candlestick, EMA, MACD and RSI panes sharing one synchronized timeline" /></section>;

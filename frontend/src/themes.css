@@ -84,6 +84,7 @@
 :root[data-theme='light'] .range-toolbar{color:#65727f}
 :root[data-theme='light'] .range-toolbar button{background:#fff;border-color:#d6dde5;color:#5f6b78}
 :root[data-theme='light'] .range-toolbar button.active{background:#eaf5f0;border-color:#9acbb5;color:#13714f}
+:root[data-theme='light'] .range-toolbar .toolbar-divider{background:#d6dde5}
 :root[data-theme='light'] .chart-panel-header{border-color:#e1e6eb}
 :root[data-theme='light'] .chart-readout,:root[data-theme='light'] .combined-readout{color:#62707e}
 :root[data-theme='light'] .chart-readout b,:root[data-theme='light'] .combined-readout b{color:#34414d}

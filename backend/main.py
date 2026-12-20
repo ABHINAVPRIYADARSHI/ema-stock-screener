@@ -402,22 +402,55 @@ def _slice_dates(frame: pd.DataFrame, start: date | None, end: date | None):
     return frame
 
 
-@app.get("/api/stocks/{symbol}/history", summary="Get daily OHLCV series", tags=["stocks"])
-def stock_history(symbol: str, start: date | None = None, end: date | None = None):
-    """Return chart-friendly daily candles with ``time/open/high/low/close/volume`` fields."""
+def _resample_ohlcv(frame: pd.DataFrame, interval: str) -> pd.DataFrame:
+    if interval == "1d" or frame.empty:
+        return frame
+    ordered = frame.sort_index()
+    if interval == "1w":
+        iso = ordered.index.isocalendar()
+        groups = [iso.year, iso.week]
+    elif interval == "1mo":
+        groups = [ordered.index.year, ordered.index.month]
+    else:
+        _error(422, "invalid_interval", "interval must be one of: 1d, 1w, 1mo")
+    agg = ordered.groupby(groups, sort=True).agg({
+        "Open": "first",
+        "High": "max",
+        "Low": "min",
+        "Close": "last",
+        "Volume": "sum",
+    })
+    last_dates = ordered.index.to_series().groupby(groups, sort=True).max()
+    agg.index = pd.DatetimeIndex(last_dates.values)
+    return agg.dropna(subset=["Open", "High", "Low", "Close"])
+
+
+@app.get("/api/stocks/{symbol}/history", summary="Get OHLCV series", tags=["stocks"])
+def stock_history(
+    symbol: str,
+    start: date | None = None,
+    end: date | None = None,
+    interval: Literal["1d", "1w", "1mo"] = "1d",
+):
+    """Return chart-friendly candles with ``time/open/high/low/close/volume`` fields."""
     _validate_dates(start, end)
     normalized, frame, _stock = _load_history(symbol)
-    frame = _slice_dates(frame, start, end)
+    frame = _resample_ohlcv(_slice_dates(frame, start, end), interval)
     series = _history_series(frame)
-    return {"symbol": normalized, "interval": "1d", "price_adjustment": PRICE_ADJUSTMENT,
+    return {"symbol": normalized, "interval": interval, "price_adjustment": PRICE_ADJUSTMENT,
             "count": len(series), "series": series, "items": series}
 
 
 @app.get("/api/stocks/{symbol}/indicators", summary="Get indicator series", tags=["stocks"])
-def stock_indicators(symbol: str, start: date | None = None, end: date | None = None):
+def stock_indicators(
+    symbol: str,
+    start: date | None = None,
+    end: date | None = None,
+    interval: Literal["1d", "1w", "1mo"] = "1d",
+):
     """Return chart-friendly EMA, MACD, RSI and gap series from the shared indicator engine."""
     _validate_dates(start, end)
     normalized, frame, _stock = _load_history(symbol)
-    frame = _slice_dates(frame, start, end)
+    frame = _resample_ohlcv(_slice_dates(frame, start, end), interval)
     series = _indicator_series(frame)
-    return {"symbol": normalized, "interval": "1d", "count": len(series), "series": series, "items": series}
+    return {"symbol": normalized, "interval": interval, "count": len(series), "series": series, "items": series}

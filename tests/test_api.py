@@ -168,3 +168,15 @@ def test_history_update_triggers_background_job_and_rejects_conflicts(tmp_path, 
     empty_db = Database(tmp_path / "empty.sqlite3")
     monkeypatch.setattr(api, "db", lambda: empty_db)
     assert client.post("/api/history/update?index=NIFTY500").status_code == 409
+
+
+def test_chart_history_and_indicators_support_resampled_intervals(tmp_path, monkeypatch):
+    _database, client = setup_api(tmp_path, monkeypatch)
+    daily = client.get("/api/stocks/AAA/history?interval=1d").json()
+    weekly = client.get("/api/stocks/AAA/history?interval=1w").json()
+    monthly = client.get("/api/stocks/AAA/history?interval=1mo").json()
+    assert daily["interval"] == "1d" and weekly["interval"] == "1w" and monthly["interval"] == "1mo"
+    assert daily["count"] > weekly["count"] > monthly["count"] > 0
+    weekly_ind = client.get("/api/stocks/AAA/indicators?interval=1w").json()
+    assert weekly_ind["interval"] == "1w" and weekly_ind["count"] == weekly["count"]
+    assert client.get("/api/stocks/AAA/history?interval=5m").status_code == 422
